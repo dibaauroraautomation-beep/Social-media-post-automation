@@ -76,7 +76,7 @@ const TRANSLATIONS: Record<LangCode, Record<string, string>> = {
     cancel: 'Cancel',
     noPosts: 'No posts on this date.',
     generate: 'Generate Content',
-    triggering: 'Preparing...',
+    triggering: 'Generating content...',
     approvedBanner: 'approved and scheduled.',
     generatedBanner: 'Generated',
     postsWord: 'post(s) for',
@@ -84,7 +84,7 @@ const TRANSLATIONS: Record<LangCode, Record<string, string>> = {
     socialMediaPostFor: 'Social Media post for',
     platform: 'Platform',
     approveWarning: 'Please, approve after selecting the platform',
-    platformRequiredWarning: 'Please select any platform first',
+    platformRequiredWarning: 'Please select platform first.',
     scheduledText: 'Scheduled',
     statusText: 'Status',
     noNotifications: 'No notifications',
@@ -113,7 +113,7 @@ const TRANSLATIONS: Record<LangCode, Record<string, string>> = {
     cancel: 'বাতিল',
     noPosts: 'এই তারিখে কোনো পোস্ট নেই।',
     generate: 'কনটেন্ট তৈরি করুন',
-    triggering: 'ট্রিগার হচ্ছে...',
+    triggering: 'কনটেন্ট তৈরি হচ্ছে...',
     approvedBanner: 'অনুমোদিত এবং নির্ধারিত।',
     generatedBanner: 'তৈরি হয়েছে',
     postsWord: 'পোস্ট এই তারিখের জন্য',
@@ -121,7 +121,7 @@ const TRANSLATIONS: Record<LangCode, Record<string, string>> = {
     socialMediaPostFor: 'সোশ্যাল মিডিয়া পোস্ট',
     platform: 'প্ল্যাটফর্ম',
     approveWarning: 'প্ল্যাটফর্ম সিলেক্ট করে তারপর অনুমোদন করুন',
-    platformRequiredWarning: 'Please select any platform first',
+    platformRequiredWarning: 'Please select platform first.',
     scheduledText: 'নির্ধারিত',
     statusText: 'স্ট্যাটাস',
     noNotifications: 'কোনো নোটিফিকেশন নেই',
@@ -150,7 +150,7 @@ const TRANSLATIONS: Record<LangCode, Record<string, string>> = {
     cancel: 'Abbrechen',
     noPosts: 'Keine Beiträge für dieses Datum.',
     generate: 'Inhalt generieren',
-    triggering: 'Wird ausgelöst...',
+    triggering: 'Inhalt wird generiert...',
     approvedBanner: 'freigegeben und geplant.',
     generatedBanner: 'Generiert',
     postsWord: 'Beitrag/Beiträge für',
@@ -158,7 +158,7 @@ const TRANSLATIONS: Record<LangCode, Record<string, string>> = {
     socialMediaPostFor: 'Social-Media-Beitrag für',
     platform: 'Plattform',
     approveWarning: 'Bitte erst Plattform auswählen, dann freigeben',
-    platformRequiredWarning: 'Please select any platform first',
+    platformRequiredWarning: 'Please select platform first.',
     scheduledText: 'Geplant',
     statusText: 'Status',
     noNotifications: 'Keine Benachrichtigungen',
@@ -392,29 +392,17 @@ export default function Page() {
   const [banner, setBanner] = useState('');
   const [generating, setGenerating] = useState(false);
   const [postTimes, setPostTimes] = useState<Record<string, string>>({});
-  const [language, setLanguage] = useState<LangCode>(() => {
-    try {
-      const saved = localStorage.getItem('modal_language');
-      if (saved && (saved === 'en' || saved === 'bn' || saved === 'de')) {
-        return saved as LangCode;
-      }
-    } catch {
-      // ignore
-    }
-    return 'en';
-  });
+  // Language + notifications are restored from localStorage in an effect below
+  // (not in the useState initialisers) so the server HTML and the first browser
+  // render are identical — that avoids hydration errors.
+  const [language, setLanguage] = useState<LangCode>('en');
+  const [storageReady, setStorageReady] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
   const [monthView, setMonthView] = useState(new Date());
   const [viewPost, setViewPost] = useState<Post | null>(null);
   const [improvingPostId, setImprovingPostId] = useState<string | null>(null);
   const [showMoreNotice, setShowMoreNotice] = useState('');
-  const [notifications, setNotifications] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('post_notifications');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [notifications, setNotifications] = useState<string[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [platformsByPost, setPlatformsByPost] = useState<Record<string, string[]>>({});
@@ -592,27 +580,66 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate]);
 
+  // Restore saved language / notifications and detect Android once, on the client.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    try {
+      const savedLang = localStorage.getItem('modal_language');
+      if (savedLang === 'en' || savedLang === 'bn' || savedLang === 'de') setLanguage(savedLang);
+
+      const savedNotifs = localStorage.getItem('post_notifications');
+      if (savedNotifs) {
+        const parsed = JSON.parse(savedNotifs);
+        if (Array.isArray(parsed)) setNotifications(parsed.map((x) => String(x)));
+      }
+    } catch {
+      // ignore
+    }
+    setIsAndroid(/Android/i.test(navigator.userAgent));
+    setStorageReady(true);
+  }, []);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  useEffect(() => {
+    if (!storageReady) return;
     try {
       localStorage.setItem('post_notifications', JSON.stringify(notifications));
     } catch {
       // ignore
     }
-  }, [notifications]);
+  }, [notifications, storageReady]);
 
   useEffect(() => {
+    if (!storageReady) return;
     try {
       localStorage.setItem('modal_language', language);
     } catch {
       // ignore
     }
-  }, [language]);
+  }, [language, storageReady]);
 
+  // The platform menu stays open while ticking several platforms; it closes
+  // 10s after the last change, or on an outside click.
   useEffect(() => {
     if (!platformMenuPostId) return;
     const timer = setTimeout(() => setPlatformMenuPostId(null), 10000);
     return () => clearTimeout(timer);
-  }, [platformMenuPostId]);
+  }, [platformMenuPostId, platformsByPost]);
+
+  // "Please select platform first." hint: closes on the next click or after 10s.
+  useEffect(() => {
+    if (approveWarnPostId === null) return;
+    const dismiss = () => setApproveWarnPostId(null);
+    const timer = setTimeout(dismiss, 10000);
+    const listenerTimer = setTimeout(() => {
+      document.addEventListener('click', dismiss);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(listenerTimer);
+      document.removeEventListener('click', dismiss);
+    };
+  }, [approveWarnPostId]);
 
   useEffect(() => {
     if (!platformMenuPostId) return;
@@ -1332,9 +1359,6 @@ export default function Page() {
               <span>posted</span>
             </span>
           </div>
-          <div className="sidebar-logo">
-            <img src="/logo.png" alt="Logo" className="sidebar-logo-img" />
-          </div>
         </aside>
 
         <main className="main">
@@ -1406,8 +1430,10 @@ export default function Page() {
                         >
                           Post Now
                         </button>
-                        {postNowWarnPostId === post.id ? (
-                          <div className="approve-pop">{t.platformRequiredWarning}</div>
+                        {postNowWarnPostId === post.id || approveWarnPostId === post.id ? (
+                          <div className={`approve-pop ${isAndroid ? 'platform-warning-android' : ''}`}>
+                            {t.platformRequiredWarning}
+                          </div>
                         ) : null}
                       </div>
                     </div>
@@ -1469,7 +1495,8 @@ export default function Page() {
                                       const next = selected ? current.filter((x) => x !== pl) : [...current, pl];
                                       return { ...prev, [post.id]: next };
                                     });
-                                    setPlatformMenuPostId(null);
+                                    // keep the menu open so several platforms can be ticked
+                                    setPlatformMenuPostId(post.id);
                                   }}
                                 >
                                   {pl}
@@ -1479,48 +1506,54 @@ export default function Page() {
                           </div>
                         ) : null}
                       </div>
-                    </div>
 
-                    <div className="right-actions">
-                      <div className="approve-wrap">
-                        <button className="approve-btn" onClick={() => approve(post)}>
-                          {t.approve}
-                        </button>
-                        {approveWarnPostId === post.id ? (
-                          <div className="approve-pop">{t.approveWarning}</div>
-                        ) : null}
-                      </div>
-                      <button
-                        type="button"
-                        disabled
-                        aria-disabled="true"
-                        className={`status-btn ${
-                          post.status === 'posted'
-                            ? 'status-posted'
+                      <div className="right-actions">
+                        <div className="approve-wrap">
+                          <button className="approve-btn" onClick={() => approve(post)}>
+                            {t.approve}
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          disabled
+                          aria-disabled="true"
+                          className={`status-btn ${
+                            post.status === 'posted'
+                              ? 'status-posted'
+                              : post.status === 'approved' || post.status === 'scheduled'
+                              ? 'status-scheduled'
+                              : 'btn-white'
+                          }`}
+                        >
+                          {post.status === 'posted'
+                            ? '✓ Posted'
                             : post.status === 'approved' || post.status === 'scheduled'
-                            ? 'status-scheduled'
-                            : 'btn-white'
-                        }`}
-                      >
-                        {post.status === 'posted'
-                          ? '✓ Posted'
-                          : post.status === 'approved' || post.status === 'scheduled'
-                          ? t.scheduledText
-                          : t.statusText}
-                      </button>
+                            ? t.scheduledText
+                            : t.statusText}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
               </article>
             ))}
             {!loading && posts.length === 0 ? (
-              <div className="empty-state" style={{ textAlign: 'left' }}>
-                <p>{t.noPosts}</p>
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-                  <button onClick={generateContent} disabled={generating || customPostSubmitting}>
-                    {generating ? t.triggering : t.generate}
-                  </button>
-                </div>
+              <div className="empty-state">
+                <button
+                  className={`generate-content-btn ${generating ? 'is-generating' : ''}`}
+                  onClick={generateContent}
+                  disabled={generating || customPostSubmitting}
+                  aria-busy={generating}
+                >
+                  {generating ? (
+                    <>
+                      <span className="spinner" aria-hidden="true"></span>
+                      {t.triggering}
+                    </>
+                  ) : (
+                    t.generate
+                  )}
+                </button>
               </div>
             ) : null}
 
@@ -1577,6 +1610,8 @@ export default function Page() {
         </main>
       </div>
 
+      <img src="/logo.png" alt="Company logo" className="company-logo" />
+
       {feedbackOpen ? (
         <div className="modal-backdrop" onClick={() => setFeedbackOpen(false)}>
           <div className="modal feedback-modal" onClick={(e) => e.stopPropagation()}>
@@ -1604,108 +1639,148 @@ export default function Page() {
       ) : null}
 
       {viewPost ? (
-        <div className="modal-backdrop" onClick={() => setViewPost(null)}>
-          <div className="modal post-view-modal" onClick={(e) => e.stopPropagation()} ref={modalRef}>
-            <button className="modal-close" onClick={() => setViewPost(null)}>
+        <div className="modal-backdrop">
+          <div className="modal" ref={modalRef} onClick={(e) => e.stopPropagation()}>
+            <button
+              className="modal-close"
+              onClick={() => {
+                setViewPost(null);
+                setLangMenuOpen(false);
+                setModalIsEditing(false);
+                setModalDraftCaption('');
+              }}
+            >
               ✕
             </button>
-
-            <div className="modal-content">
-              <div className="image-wrap">
-                <img
-                  src={proxiedImageUrl(viewPost.image_url)}
-                  alt="Post image"
-                  className="post-image"
-                  onError={(e) => {
-                    e.currentTarget.src = 'https://via.placeholder.com/1200x700?text=Image+unavailable';
-                  }}
-                />
-              </div>
-
-              <div className="text-content">
-                <h3 className="post-title">{deriveTitle(viewPost)}</h3>
-
-                <div className="schedule-hint-row">
-                  <button type="button" className="schedule-hint-btn" disabled aria-disabled="true">
-                    {formatCardTime(viewPost.scheduled_time)}
-                    {'\u00A0\u00A0\u00A0'}or
-                  </button>
-                </div>
-
-                <div className="caption-wrap">
-                  <h4>Caption</h4>
-                  <div className="caption-content">
-                    {modalIsEditing ? (
-                      <textarea
-                        className="caption-editor"
-                        value={modalDraftCaption}
-                        onChange={(e) => setModalDraftCaption(e.target.value)}
-                      />
-                    ) : (
-                      <div className="caption-text" dir="auto">
-                        {modalCaptionLoading ? 'Translating...' : modalCaptionText}
-                        {modalTranslationFailed ? (
-                          <span className="translation-failed"> (Translation failed)</span>
-                        ) : null}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="modal-actions">
-                  {modalIsEditing ? (
-                    <>
-                      <button className="btn-white" onClick={() => setModalIsEditing(false)}>
-                        {t.cancel}
-                      </button>
+            <img
+              className="modal-image"
+              src={proxiedImageUrl(viewPost.image_url)}
+              alt="Post image"
+              onError={(e) => {
+                e.currentTarget.src = 'https://via.placeholder.com/1200x700?text=Image+unavailable';
+              }}
+            />
+            <div className="modal-lang-row">
+              <div className="lang-modal-wrap">
+                <button type="button" className="lang-modal-select" onClick={() => setLangMenuOpen((v) => !v)}>
+                  {(improveLangByPost[viewPost.id] || 'English') === 'English'
+                    ? 'EN'
+                    : (improveLangByPost[viewPost.id] || 'English') === 'Bengali'
+                    ? 'BD'
+                    : 'DE'}{' '}
+                  <span className="lang-caret">▼</span>
+                </button>
+                {langMenuOpen ? (
+                  <div className="lang-modal-menu">
+                    {[
+                      { value: 'English', label: 'EN' },
+                      { value: 'Bengali', label: 'BD' },
+                      { value: 'German', label: 'DE' },
+                    ].map((opt) => (
                       <button
-                        onClick={saveModalEdit}
-                        disabled={modalDraftCaption.trim() === (modalCaptionText || '')}
+                        key={opt.value}
+                        type="button"
+                        className={`lang-modal-option ${
+                          (improveLangByPost[viewPost.id] || 'English') === opt.value ? 'selected' : ''
+                        }`}
+                        onClick={() => {
+                          setImproveLangByPost((prev) => ({ ...prev, [viewPost.id]: opt.value }));
+                          setLangMenuOpen(false);
+                        }}
                       >
-                        Save Changes
+                        {opt.label}
                       </button>
-                    </>
-                  ) : (
-                    <button
-                      onClick={() => setModalIsEditing(true)}
-                      disabled={modalCaptionLoading}
-                      className="edit-caption-btn"
-                    >
-                      Edit Caption
-                    </button>
-                  )}
-                </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             </div>
-
-            <div className="modal-footer">
-              <div className="platforms-info">
-                <h4>Platforms</h4>
-                <div className="platforms-list">
-                  {(platformsByPost[viewPost.id] || []).length === 0 ? (
-                    <p>No platforms selected.</p>
-                  ) : (
-                    (platformsByPost[viewPost.id] || []).map((pl) => (
-                      <span key={pl} className="platform-chip" title={pl}>
-                        <img src={platformIcon(pl)} alt={pl} />
-                      </span>
-                    ))
-                  )}
+            <div className="modal-caption-row">
+              {modalIsEditing ? (
+                <div className="modal-caption-edit-wrap">
+                  <button
+                    type="button"
+                    className="modal-caption-edit-close"
+                    onClick={() => {
+                      setModalIsEditing(false);
+                      setModalDraftCaption(modalCaptionText || '');
+                    }}
+                    aria-label="Cancel caption edit"
+                  >
+                    ✕
+                  </button>
+                  <textarea
+                    className="modal-caption-editor"
+                    value={modalDraftCaption}
+                    onChange={(e) => setModalDraftCaption(e.target.value)}
+                  />
                 </div>
-              </div>
-
-              <div className="status-info">
-                <h4>Status</h4>
-                <div className="status-badge">
-                  {viewPost.status === 'posted'
-                    ? '✓ Posted'
-                    : viewPost.status === 'approved' || viewPost.status === 'scheduled'
-                    ? t.scheduledText
-                    : t.statusText}
-                </div>
-              </div>
+              ) : (
+                <>
+                  <p className="modal-caption" dir="auto">
+                    {modalCaptionLoading ? 'Translating...' : modalCaptionText}
+                  </p>
+                  {!modalCaptionLoading && modalTranslationFailed ? (
+                    <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#9a5b00' }}>
+                      Translation service unavailable right now — showing the original text.
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
+            <div className="modal-actions">
+              {modalIsEditing && modalHasChanges ? (
+                <button className="improve-btn" onClick={saveModalEdit}>
+                  Save
+                </button>
+              ) : (
+                <>
+                  <button
+                    disabled={improvingPostId === viewPost.id}
+                    className={improvingPostId === viewPost.id ? 'improve-btn loading' : 'improve-btn'}
+                    onClick={async () => {
+                      const currentPost = viewPost;
+                      setImprovingPostId(currentPost.id);
+                      const ok = await beginEdit(currentPost);
+                      setImprovingPostId(null);
+                      if (ok) {
+                        const now = new Date();
+                        const datePart = now.toLocaleDateString();
+                        const timePart = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                        const notice = `${firstFourWords(deriveTitle(currentPost))}... improved on ${datePart} ${timePart}`;
+                        setNotifications((prev) => [notice, ...prev]);
+                        setUnreadCount((n) => n + 1);
+                        setShowMoreNotice(notice);
+                        setTimeout(() => setShowMoreNotice(''), 6500);
+                      }
+                    }}
+                  >
+                    Improve
+                  </button>
+                  <button
+                    className="improve-btn"
+                    onClick={() => {
+                      const currentScrollTop = modalRef.current ? modalRef.current.scrollTop : 0;
+                      setModalIsEditing(true);
+                      setModalDraftCaption(modalCaptionText || '');
+                      requestAnimationFrame(() => {
+                        if (modalRef.current) modalRef.current.scrollTop = currentScrollTop;
+                      });
+                    }}
+                  >
+                    {t.edit}
+                  </button>
+                </>
+              )}
+              {improvingPostId === viewPost.id ? <span className="spinner" aria-label="loading" /> : null}
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {showMoreNotice ? (
+        <div className="screen-notice" onClick={() => setShowMoreNotice('')}>
+          {showMoreNotice}
         </div>
       ) : null}
     </>

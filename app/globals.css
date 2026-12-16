@@ -211,30 +211,7 @@ body {
   background: #fff;
   color: #1a1d28;
   padding: 20px;
-  border-right: 1px solid #e5e9f2;
-  position: relative;
-}
-
-/* Logo: fixed to the lower-left corner on desktop, and converted into a
-   full-width bottom bar on mobile so it stays visible without scrolling with
-   the page. Keep it responsive across browser viewport quirks. */
-.sidebar-logo {
-  position: fixed;
-  left: 70px;
-  bottom: 18px;
-  width: 80px;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.sidebar-logo-img {
-  width: clamp(52px, 4.2vw, 78px);
-  height: auto;
-  display: block;
-  filter: drop-shadow(0 4px 10px rgba(17, 24, 39, 0.08));
+  border-right: 1px solid #e5e9f2
 }
 
 .sidebar h2 {
@@ -359,9 +336,6 @@ body {
 
 .main {
   padding: 20px;
-  /* Reserve room at the bottom on every screen size now that the logo is
-     always fixed, so long card lists never scroll in underneath it. */
-  padding-bottom: 90px;
   background: #fff
 }
 
@@ -385,47 +359,42 @@ header h1 {
 }
 
 .card {
-  background: #f3f6fb;
-  border: 1px solid #dfe7f3;
-  border-radius: 14px;
-  padding: 18px 18px 14px;
+  background: #fff;
+  border: 1px solid #dbe2f0;
+  border-radius: 12px;
+  padding: 20px 20px 16px;
   width: min(1080px, 100%);
   min-height: 200px;
-  box-shadow: 0 8px 18px rgba(20, 32, 60, .08)
+  box-shadow: 0 10px 26px rgba(20, 32, 60, .12)
 }
 
 .card-row {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 18px;
-  align-items: center;
+  grid-template-columns: 230px 1fr;
+  gap: 24px;
+  align-items: stretch;
   min-height: 120px
 }
 
 .card-row .image-wrap {
-  width: 240px;
-  height: 152px;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid rgba(124, 136, 168, 0.18)
+  width: 230px;
+  height: 150px
 }
 
 .card-media {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-width: 0
+  height: 100%
 }
 
 .post-title {
   min-height: 24px;
-  margin: 0 0 12px;
-  font-size: 20px;
-  font-weight: 800;
+  margin: 20px 0 8px;
+  font-size: 19px;
+  font-weight: 700;
   color: #1f2937;
   font-family: Inter, -apple-system, SF Pro Text, Roboto, system-ui, sans-serif;
-  line-height: 1.25;
-  letter-spacing: -0.02em
+  line-height: 1.25
 }
 
 .time-label {
@@ -539,11 +508,11 @@ p {
 
 .actions {
   display: flex;
-  gap: 10px;
-  margin-top: 0;
-  padding-top: 0;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-end;
   width: 100%
 }
 
@@ -600,19 +569,9 @@ button.ghost {
 
 .selected-date {
   margin: 0 0 14px;
-  margin-top: 0;
   color: #2f3b5f;
   font-size: 20px;
   font-weight: 400
-}
-
-.selected-date-row .selected-date {
-  margin: 0;
-  margin-top: 0;
-  color: #2f3b5f;
-  font-size: 20px;
-  font-weight: 400;
-  line-height: 40px
 }
 
 .cal-head {
@@ -899,11 +858,11 @@ button.ghost {
 .platform-slot {
   width: auto;
   min-width: 0;
-  height: 100%;
-  border: none;
-  background: transparent;
+  height: 40px;
+  border: 1px solid #d7deed;
+  border-radius: 10px;
   gap: 8px;
-  padding: 0
+  padding: 0 16px
 }
 
 .platform-chip,
@@ -1026,11 +985,6 @@ button.ghost {
   flex: 0 0 auto
 }
 
-/* NOTE: .company-logo below is not referenced by app/page.tsx (which uses
-   .sidebar-logo / .sidebar-logo-img). Left in place in case something else
-   in the project still points at it, but it can be deleted if unused —
-   its old mobile override was position:static, which is the same
-   "scrolls with the page" bug this fix removes from .sidebar-logo. */
 .company-logo {
   position: fixed;
   left: 80px;
@@ -1046,18 +1000,20 @@ button.ghost {
   background: transparent;
   padding: 0;
   min-width: 0;
-  height: 100%
+  height: 40px
 }
 
 .platform-placeholder {
-  font-size: 15px;
-  font-weight: 500;
-  color: #2d3a64
+  font-size: 14.5px;
+  font-weight: 400;
+  color: #2d3a64;
+  font-family: Inter, Roboto, system-ui, -apple-system, Segoe UI, sans-serif;
+  line-height: 1
 }
 
 .platform-combo-btn {
-  height: 38px;
-  min-width: 134px;
+  height: 40px;
+  min-width: 150px;
   width: auto;
   padding: 0 10px;
   display: inline-flex;
@@ -1065,9 +1021,24 @@ button.ghost {
   gap: 8px;
   border: 1px solid #d7deed !important;
   background: #fff !important;
-  font-weight: 500;
-  font-size: 15px;
-  border-radius: 10px
+  font-weight: 400
+}
+
+.platform-combo-btn .platform-slot {
+  width: auto;
+  max-width: none;
+  display: flex;
+  align-items: center;
+  gap: 8px
+}
+
+.platform-combo-btn .platform-slot,
+.platform-combo-btn .platform-slot.has-selection {
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  padding: 0
 }
 
 .platform-caret {
@@ -1079,8 +1050,76 @@ button.ghost {
   align-items: center
 }
 
+.platform-combo-btn.has-selection {
+  border: 1px solid #d7deed !important;
+  background: #fff !important;
+  padding: 0 10px !important;
+  min-width: 0;
+  width: auto
+}
+
+.improve-btn {
+  font-weight: 400;
+  border: 1px solid #d1d5db;
+  color: #000
+}
+
+.modal-caption-row {
+  display: block;
+  margin-top: 10px
+}
+
+.modal-actions .improve-btn {
+  font-weight: 400;
+  color: #000 !important
+}
+
 .card .actions .approve-btn {
   font-weight: 700
+}
+
+.time-input::-webkit-datetime-edit-ampm-field {
+  margin-left: 0;
+  padding-left: 0
+}
+
+.time-input::-webkit-datetime-edit-hour-field,
+.time-input::-webkit-datetime-edit-minute-field {
+  padding: 0
+}
+
+.time-input::-webkit-datetime-edit,
+.time-input::-webkit-datetime-edit-text {
+  padding: 0;
+  margin: 0
+}
+
+.showmore-notice {
+  position: absolute;
+  top: 12px;
+  right: 52px;
+  max-width: 340px;
+  z-index: 25
+}
+
+.screen-notice,
+.showmore-notice {
+  background: #fff;
+  border: 1px solid #d7deed;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: #1f2937;
+  font-size: 13px;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .1);
+  cursor: pointer
+}
+
+.screen-notice {
+  position: fixed;
+  top: 82px;
+  right: 16px;
+  max-width: 360px;
+  z-index: 1200
 }
 
 @media (max-width:768px) {
@@ -1112,14 +1151,6 @@ button.ghost {
     padding: 14px
   }
 
-  .main {
-    padding-bottom: calc(14px + 88px + env(safe-area-inset-bottom));
-  }
-
-  .sidebar {
-    padding-bottom: calc(16px + 88px + env(safe-area-inset-bottom));
-  }
-
   .card {
     width: 100%;
     min-height: 0
@@ -1129,31 +1160,6 @@ button.ghost {
     grid-template-columns: 1fr;
     gap: 12px;
     min-height: 0
-  }
-
-  /* Position is already `fixed` from the base rule above — this override
-     turns it into a full-width bar on small screens while keeping the logo
-     aligned and anchored to the viewport. */
-  .sidebar-logo {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100%;
-    padding: 10px 0;
-    padding-bottom: calc(10px + env(safe-area-inset-bottom));
-    background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-    border-top: 1px solid #e5e9f2;
-    box-shadow: 0 -8px 24px rgba(31, 41, 55, 0.08);
-    z-index: 60;
-    transform: translate3d(0, 0, 0);
-    -webkit-transform: translate3d(0, 0, 0);
-    pointer-events: auto;
-  }
-
-  .sidebar-logo-img {
-    width: clamp(42px, 14vw, 64px);
   }
 
   .card-row .image-wrap {
@@ -1243,6 +1249,17 @@ button.ghost {
   .time-or {
     transform: translateY(-8px)
   }
+}
+
+.empty-state .generate-content-btn.is-generating {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #e5ebff;
+  color: #18378a;
+  opacity: 1;
+  cursor: wait
 }
 
 .schedule-hint-btn {
@@ -1391,17 +1408,18 @@ button.ghost {
   right: auto !important;
   padding-left: 45px !important;
   white-space: nowrap;
+  font-size: 11px !important;
 }
 
 
 @media (max-width:768px) {
-  .post_now_wrap {
+  .post-now-wrap {
     display: inline-flex;
     align-items: center;
     gap: 4px;
   }
 
-  .post_now_wrap .approve-pop {
+  .post-now-wrap .approve-pop {
     position: static !important;
     white-space: nowrap;
     font-size: 11px;
@@ -1414,6 +1432,10 @@ button.ghost {
     bottom: auto !important;
     left: auto !important;
     right: auto !important;
+  }
+
+  .post-now-wrap .platform-warning-android {
+    margin-left: 8px
   }
 
   .approve-wrap .approve-pop {
@@ -1462,7 +1484,6 @@ button.ghost {
 
 .selected-date-row .selected-date {
   margin: 0;
-  margin-top: 0;
   color: #2f3b5f;
   font-size: 20px;
   font-weight: 400;
