@@ -16,10 +16,9 @@ export const maxDuration = 60; // seconds (Vercel)
 
 const OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
 
-// Latest OpenAI model (GPT-6.3 Astra). If it is ever unavailable for the
-// account, the next ones in the list are tried automatically.
-const PRIMARY_MODEL = process.env.OPENAI_TRANSLATE_MODEL || 'gpt-6.3-astra';
-const FALLBACK_MODELS = ['gpt-6.2-astra', 'gpt-6-astra'];
+// Prefer GPT-5.6; try GPT-5.5 if it is unavailable for the account.
+const PRIMARY_MODEL = process.env.OPENAI_TRANSLATE_MODEL || 'gpt-5.6';
+const FALLBACK_MODELS = ['gpt-5.5'];
 const REASONING_EFFORT = process.env.OPENAI_TRANSLATE_REASONING || 'low';
 
 function normalizeLanguageName(language: string): string {
