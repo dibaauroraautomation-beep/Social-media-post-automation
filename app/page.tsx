@@ -242,7 +242,10 @@ function parseCaptionByLanguage(rawCaption: string | null): Record<string, strin
   }
 
   const text = String(rawCaption || '');
-  const rx = /(English|EN|Bengali|Bangla|BN|BD|German|Deutsch|DE)\s*:\s*([\s\S]*?)(?=\n\s*(?:English|EN|Bengali|Bangla|BN|BD|German|Deutsch|DE)\s*:|$)/gi;
+  // A language label only counts at the very start of a line ("Bengali: ..."),
+  // so ordinary words like "guide:", "Mode:" or "when:" inside a caption are
+  // not mistaken for the labels "DE:" / "EN:".
+  const rx = /(?:^|\n)[ \t]*(English|EN|Bengali|Bangla|BN|BD|German|Deutsch|DE)[ \t]*:\s*([\s\S]*?)(?=\n[ \t]*(?:English|EN|Bengali|Bangla|BN|BD|German|Deutsch|DE)[ \t]*:|$)/gi;
   const out: Record<string, string> = {};
   let m: RegExpExecArray | null;
   while ((m = rx.exec(text)) !== null) {
@@ -415,7 +418,12 @@ export default function Page() {
   const [modalCaptionLoading, setModalCaptionLoading] = useState(false);
   const [modalIsEditing, setModalIsEditing] = useState(false);
   const [modalDraftCaption, setModalDraftCaption] = useState('');
-  const [captionByPost, setCaptionByPost] = useState<Record<string, string>>({});
+  // The caption (and its language) that Approve / Post Now will send for each
+  // post. `source` is the post's stored caption at the time, so a stale entry
+  // (e.g. after Improve rewrote the caption) is ignored automatically.
+  const [activeCaptionByPost, setActiveCaptionByPost] = useState<
+    Record<string, { text: string; language: string; source: string }>
+  >({});
   const modalRef = useRef<HTMLDivElement>(null);
   const [postNowPendingPostId, setPostNowPendingPostId] = useState<string | null>(null);
   const [postNowSuccessBanner, setPostNowSuccessBanner] = useState('');
@@ -681,56 +689,68 @@ export default function Page() {
   }, [notifOpen]);
 
   const [modalTranslationFailed, setModalTranslationFailed] = useState(false);
+  const [modalTranslationError, setModalTranslationError] = useState('');
+  const [translateNonce, setTranslateNonce] = useState(0);
 
   useEffect(() => {
     if (!viewPost) {
       setModalCaptionText('');
       setModalCaptionLoading(false);
       setModalTranslationFailed(false);
+      setModalTranslationError('');
       return;
     }
 
     const postId = viewPost.id;
     const selected = improveLangByPost[postId] || 'English';
-    const cacheKey = `${postId}__${selected}`;
+    const sourceCaption = viewPost.caption || '';
+    // The cache key includes the source caption, so after Improve / an English
+    // edit the old translation is never reused.
+    const cacheKey = `${postId}__${selected}__${sourceCaption}`;
+    const remember = (text: string, language: string) =>
+      setActiveCaptionByPost((prev) => ({ ...prev, [postId]: { text, language, source: sourceCaption } }));
+
     setModalTranslationFailed(false);
+    setModalTranslationError('');
 
-    // First: try to use a parsed multi-language caption if it exists
+    // 1) Caption already stored per language ("English: … Bengali: …" / JSON)
     const parsed = parseCaptionByLanguage(viewPost.caption);
-
-    // If caption is multi-language formatted, use it directly
-    if (parsed) {
+    if (parsed && hasLanguageKey(parsed, selected)) {
       const resolved = captionForLanguage(viewPost.caption, selected);
       setModalCaptionText(resolved);
-      setCaptionByPost((prev) => ({ ...prev, [postId]: resolved }));
+      remember(resolved, selected);
       setTranslationCache((prev) => ({ ...prev, [cacheKey]: resolved }));
       setModalCaptionLoading(false);
       return;
     }
 
-    // Second: check if we already translated this in this session
+    // 2) Already translated (or edited) in this session
     if (translationCache[cacheKey] !== undefined) {
       const cached = translationCache[cacheKey];
       setModalCaptionText(cached);
-      setCaptionByPost((prev) => ({ ...prev, [postId]: cached }));
+      remember(cached, selected);
       setModalCaptionLoading(false);
       return;
     }
 
-    // Third: if English is selected, just show the caption as-is
+    // Text to show / translate: the English version when the caption is
+    // stored per language, otherwise the caption itself.
+    const baseText = parsed ? captionForLanguage(viewPost.caption, 'English') : sourceCaption;
+
+    // 3) English: show the stored caption as it is
     const isEnglish = ['english', 'en', 'eng'].includes(selected.toLowerCase());
     if (isEnglish) {
-      setModalCaptionText(viewPost.caption || '');
-      setCaptionByPost((prev) => ({ ...prev, [postId]: viewPost.caption || '' }));
-      setTranslationCache((prev) => ({ ...prev, [cacheKey]: viewPost.caption || '' }));
+      setModalCaptionText(baseText);
+      remember(baseText, 'English');
+      setTranslationCache((prev) => ({ ...prev, [cacheKey]: baseText }));
       setModalCaptionLoading(false);
       return;
     }
 
-    // Fourth: call the translation API for other languages
+    // 4) Real translation through /api/translate-caption (OpenAI)
     let active = true;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    const timeoutId = setTimeout(() => controller.abort(), 75000);
 
     (async () => {
       setModalCaptionLoading(true);
@@ -738,30 +758,33 @@ export default function Page() {
         const res = await fetch('/api/translate-caption', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: viewPost.caption || '', language: selected }),
+          body: JSON.stringify({ text: baseText, language: selected }),
           signal: controller.signal,
         });
         const json = await res.json().catch(() => ({}));
-        const resolved = json && (json.translatedText || json.translation);
+        const resolved = res.ok && json ? String(json.translatedText || json.translation || '').trim() : '';
 
-        if (active) {
-          if (resolved) {
-            setModalCaptionText(resolved);
-            setCaptionByPost((prev) => ({ ...prev, [postId]: resolved }));
-            setTranslationCache((prev) => ({ ...prev, [cacheKey]: resolved }));
-          } else {
-            // Fallback to original caption if translation failed
-            setModalCaptionText(viewPost.caption || '');
-            setCaptionByPost((prev) => ({ ...prev, [postId]: viewPost.caption || '' }));
-            setModalTranslationFailed(true);
-          }
+        if (!active) return;
+        if (resolved) {
+          setModalCaptionText(resolved);
+          remember(resolved, selected);
+          setTranslationCache((prev) => ({ ...prev, [cacheKey]: resolved }));
+        } else {
+          // Never leave the caption blank: show the original, and make sure
+          // Approve / Post Now send the original (as English), not a fake translation.
+          setModalCaptionText(baseText);
+          remember(baseText, 'English');
+          setModalTranslationFailed(true);
+          setModalTranslationError(
+            (json && typeof json.error === 'string' && json.error) || `Translation request failed (status ${res.status}).`
+          );
         }
       } catch {
-        // Never leave the caption blank — show original and indicate failure
         if (active) {
-          setModalCaptionText(viewPost.caption || '');
-          setCaptionByPost((prev) => ({ ...prev, [postId]: viewPost.caption || '' }));
+          setModalCaptionText(baseText);
+          remember(baseText, 'English');
           setModalTranslationFailed(true);
+          setModalTranslationError('Translation request timed out or could not reach the server.');
         }
       } finally {
         clearTimeout(timeoutId);
@@ -774,7 +797,8 @@ export default function Page() {
       clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [viewPost, improveLangByPost]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewPost, improveLangByPost, translateNonce]);
 
   useEffect(() => {
     if (!viewPost) {
@@ -1042,13 +1066,18 @@ export default function Page() {
   // status, the currently-active caption (translated/edited if changed),
   // title, and the Google Drive image link.
   function buildActionPayload(post: Post) {
+    const entry = activeCaptionByPost[post.id];
+    const active = entry && entry.source === (post.caption || '') && entry.text ? entry : null;
     return {
       date: fmtDate(post.scheduled_date),
       image: post.image_url || '',
       imageDriveLink: post.image_url || '',
       time: postTimes[post.id] || post.scheduled_time || '09:00',
       status: post.status,
-      caption: captionByPost[post.id] || post.caption || '',
+      // The caption in the language currently chosen for this post (translated
+      // text if the user switched language and stayed there), else the stored one.
+      caption: active ? active.text : post.caption || '',
+      language: active ? active.language : 'English',
       title: deriveTitle(post),
     };
   }
@@ -1188,10 +1217,23 @@ export default function Page() {
     if (!viewPost) return;
     const postId = viewPost.id;
     const nextCaption = modalDraftCaption || '';
+    const selected = improveLangByPost[postId] || 'English';
+    const sourceCaption = viewPost.caption || '';
 
     setModalCaptionText(nextCaption);
     setModalDraftCaption(nextCaption);
     setModalIsEditing(false);
+
+    // Editing a translated version: keep it for this session only, so the
+    // stored (English) caption in Supabase is never overwritten by a translation.
+    if (selected !== 'English') {
+      setTranslationCache((prev) => ({ ...prev, [`${postId}__${selected}__${sourceCaption}`]: nextCaption }));
+      setActiveCaptionByPost((prev) => ({
+        ...prev,
+        [postId]: { text: nextCaption, language: selected, source: sourceCaption },
+      }));
+      return;
+    }
 
     const { data, error } = await supabase
       .from('posts')
@@ -1203,20 +1245,21 @@ export default function Page() {
     if (error) return;
 
     const updated = (data as Post) || { ...viewPost, caption: nextCaption };
+    const savedCaption = updated.caption || nextCaption;
     setViewPost(updated);
-    setModalCaptionText(updated.caption || nextCaption);
-    setModalDraftCaption(updated.caption || nextCaption);
-    setCaptionByPost((prev) => ({ ...prev, [postId]: updated.caption || nextCaption }));
+    setModalCaptionText(savedCaption);
+    setModalDraftCaption(savedCaption);
+    setActiveCaptionByPost((prev) => ({
+      ...prev,
+      [postId]: { text: savedCaption, language: 'English', source: updated.caption || '' },
+    }));
 
-    // The source text changed, so any cached translations for this post are
-    // now stale — clear them and re-cache the current language's fresh value.
+    // The English source changed, so every cached translation of it is stale.
     setTranslationCache((prev) => {
       const next = { ...prev };
       Object.keys(next).forEach((k) => {
         if (k.startsWith(`${postId}__`)) delete next[k];
       });
-      const selected = improveLangByPost[postId] || 'English';
-      next[`${postId}__${selected}`] = updated.caption || nextCaption;
       return next;
     });
 
@@ -1722,7 +1765,21 @@ export default function Page() {
                   </p>
                   {!modalCaptionLoading && modalTranslationFailed ? (
                     <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#9a5b00' }}>
-                      Translation service unavailable right now — showing the original text.
+                      Translation failed — showing the original text.
+                      {modalTranslationError ? ` (${modalTranslationError})` : ''}{' '}
+                      <button
+                        type="button"
+                        onClick={() => setTranslateNonce((n) => n + 1)}
+                        style={{
+                          all: 'unset',
+                          cursor: 'pointer',
+                          textDecoration: 'underline',
+                          color: '#2d5fff',
+                          fontSize: '12px',
+                        }}
+                      >
+                        Retry
+                      </button>
                     </p>
                   ) : null}
                 </>
