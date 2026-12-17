@@ -36,22 +36,8 @@ interface DateCount {
 
 type LangCode = 'en' | 'bn' | 'de';
 
-// ============================================================
-// n8n webhook endpoints (called directly from the browser)
-// ============================================================
-const N8N_GENERATE_CONTENT_MORNING_URL = process.env.NEXT_PUBLIC_N8N_GENERATE_CONTENT_MORNING_WEBHOOK || '';
-const N8N_GENERATE_CONTENT_EVENING_URL = process.env.NEXT_PUBLIC_N8N_GENERATE_CONTENT_EVENING_WEBHOOK || '';
-const N8N_IMPROVE_MORNING_URL = process.env.NEXT_PUBLIC_N8N_IMPROVE_MORNING_WEBHOOK || '';
-const N8N_IMPROVE_EVENING_URL = process.env.NEXT_PUBLIC_N8N_IMPROVE_EVENING_WEBHOOK || '';
-const N8N_APPROVE_MORNING_URL = process.env.NEXT_PUBLIC_N8N_APPROVE_MORNING_WEBHOOK || '';
-const N8N_APPROVE_EVENING_URL = process.env.NEXT_PUBLIC_N8N_APPROVE_EVENING_WEBHOOK || '';
-const N8N_POST_NOW_MORNING_URL = process.env.NEXT_PUBLIC_N8N_POST_NOW_MORNING_WEBHOOK || '';
-const N8N_POST_NOW_EVENING_URL = process.env.NEXT_PUBLIC_N8N_POST_NOW_EVENING_WEBHOOK || '';
-const N8N_FEEDBACK_URL = process.env.NEXT_PUBLIC_N8N_FEEDBACK_WEBHOOK || '';
-// Custom-post creation goes through our own /api/create-post route (see that
-// file) instead of calling n8n directly from the browser — n8n's webhook
-// response doesn't carry CORS headers, so a direct browser fetch to it
-// fails even though the workflow itself runs fine.
+// n8n actions are sent through our same-origin API route to avoid browser CORS
+// differences between desktop and mobile browsers.
 
 // The two fixed daily posting slots used by the "Add Custom Post" / "Add Post" flows.
 const SLOT_MORNING = '06:30'; // "সাড়ে ছয়টা"
@@ -889,14 +875,16 @@ export default function Page() {
     await supabase.from('post_feedback').insert({ date: selectedDate, note });
 
     try {
-      await fetch(N8N_FEEDBACK_URL, {
+      await fetch('/api/n8n-action', {
         method: 'POST',
-        mode: 'no-cors',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          date: selectedDate,
-          feedback: note,
-          time: new Date().toLocaleTimeString('en-GB', { hour12: false }),
+          action: 'feedback',
+          payload: {
+            date: selectedDate,
+            feedback: note,
+            time: new Date().toLocaleTimeString('en-GB', { hour12: false }),
+          },
         }),
       });
     } catch {
@@ -1128,19 +1116,25 @@ export default function Page() {
       return;
     }
 
-    const postNowUrl = isMorningSlot(postTimes[post.id] || post.scheduled_time)
-      ? N8N_POST_NOW_MORNING_URL
-      : N8N_POST_NOW_EVENING_URL;
+    const action = isMorningSlot(postTimes[post.id] || post.scheduled_time)
+      ? 'post-now-morning'
+      : 'post-now-evening';
 
     try {
       setPostNowWarnPostId(null);
       setPostNowPendingPostId(post.id);
-      const res = await fetch(postNowUrl, {
+      const res = await fetch('/api/n8n-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId: post.id, platforms: selectedPlatforms, ...buildActionPayload(post) }),
+        body: JSON.stringify({
+          action,
+          payload: { postId: post.id, platforms: selectedPlatforms, ...buildActionPayload(post) },
+        }),
       });
       const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || 'Could not reach the n8n webhook.');
+      }
       // n8n replies with e.g. [{ "update": "Posted", "Post date": "09-09-2026" }]
       const item = Array.isArray(json) ? json[0] : json;
       const isPosted = String(pick(item, 'update', 'status') || '').toLowerCase() === 'posted';
@@ -1155,8 +1149,9 @@ export default function Page() {
       }
       // If n8n responds before the actual publish finishes, the Realtime
       // subscription flips postNowPendingPostId -> success once status='posted'.
-    } catch {
+    } catch (error) {
       setPostNowPendingPostId(null);
+      setBanner(error instanceof Error ? error.message : 'Could not reach the n8n webhook.');
     }
   }
 
@@ -1180,23 +1175,31 @@ export default function Page() {
       setPlatformMenuPostId(null);
       setBanner(`"${deriveTitle(post)}" ${t.approvedBanner}`);
 
-      const approveUrl = isMorningSlot(postTimes[post.id] || post.scheduled_time)
-        ? N8N_APPROVE_MORNING_URL
-        : N8N_APPROVE_EVENING_URL;
+      const action = isMorningSlot(postTimes[post.id] || post.scheduled_time)
+        ? 'approve-morning'
+        : 'approve-evening';
       try {
-        await fetch(approveUrl, {
+        const response = await fetch('/api/n8n-action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            postId: post.id,
-            platforms: selectedPlatforms,
-            ...buildActionPayload(post),
-            status: 'approved',
+            action,
+            payload: {
+              postId: post.id,
+              platforms: selectedPlatforms,
+              ...buildActionPayload(post),
+              status: 'approved',
+            },
           }),
         });
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          setBanner(`Post approved, but the workflow could not be triggered: ${result?.error || 'unknown error'}`);
+        }
       } catch {
         // Supabase row is already updated; the webhook notification failing
         // shouldn't block the UI from reflecting the approval.
+        setBanner('Post approved, but the workflow could not be reached.');
       }
 
       await loadPosts(selectedDate);
@@ -1205,17 +1208,20 @@ export default function Page() {
   }
 
   async function beginEdit(post: Post): Promise<boolean> {
-    const improveUrl = isMorningSlot(postTimes[post.id] || post.scheduled_time)
-      ? N8N_IMPROVE_MORNING_URL
-      : N8N_IMPROVE_EVENING_URL;
+    const action = isMorningSlot(postTimes[post.id] || post.scheduled_time)
+      ? 'improve-morning'
+      : 'improve-evening';
     try {
-      const res = await fetch(improveUrl, {
+      const res = await fetch('/api/n8n-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          postId: post.id,
-          date: fmtDate(post.scheduled_date),
-          language: langOf(post),
+          action,
+          payload: {
+            postId: post.id,
+            date: fmtDate(post.scheduled_date),
+            language: langOf(post),
+          },
         }),
       });
       if (res.ok) {
