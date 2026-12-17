@@ -15,6 +15,10 @@ interface Post {
   id: string;
   title: string | null;
   caption: string | null;
+  // Original English caption, kept so the user can switch back to English.
+  caption_en?: string | null;
+  // Language of the text currently saved in `caption` (English, Bengali or German).
+  caption_lang?: string | null;
   image_url: string | null;
   status: PostStatus;
   platforms: string[] | null;
@@ -299,6 +303,28 @@ function hasLanguageKey(byLang: Record<string, string>, selectedLanguage: string
   );
 }
 
+type CaptionLang = 'English' | 'Bengali' | 'German';
+
+function normalizeCaptionLang(raw: string | null | undefined): CaptionLang {
+  const l = String(raw || '').trim().toLowerCase();
+  if (['bengali', 'bangla', 'bn', 'bd'].includes(l)) return 'Bengali';
+  if (['german', 'deutsch', 'de', 'ger'].includes(l)) return 'German';
+  return 'English';
+}
+
+// Language of the caption that is currently saved in Supabase for this post.
+function savedLangOf(post: Post): CaptionLang {
+  return normalizeCaptionLang(post.caption_lang);
+}
+
+// The English version of a post's caption, if we still have it.
+function englishBaseOf(post: Post): string | null {
+  const raw = savedLangOf(post) === 'English' ? post.caption : post.caption_en;
+  if (!raw) return null;
+  const parsed = parseCaptionByLanguage(raw);
+  return parsed ? captionForLanguage(raw, 'English') : raw;
+}
+
 function formatCardTime(value: string | null): string {
   const raw = String(value || '').trim();
   if (!raw) return '7:00 PM';
@@ -418,12 +444,6 @@ export default function Page() {
   const [modalCaptionLoading, setModalCaptionLoading] = useState(false);
   const [modalIsEditing, setModalIsEditing] = useState(false);
   const [modalDraftCaption, setModalDraftCaption] = useState('');
-  // The caption (and its language) that Approve / Post Now will send for each
-  // post. `source` is the post's stored caption at the time, so a stale entry
-  // (e.g. after Improve rewrote the caption) is ignored automatically.
-  const [activeCaptionByPost, setActiveCaptionByPost] = useState<
-    Record<string, { text: string; language: string; source: string }>
-  >({});
   const modalRef = useRef<HTMLDivElement>(null);
   const [postNowPendingPostId, setPostNowPendingPostId] = useState<string | null>(null);
   const [postNowSuccessBanner, setPostNowSuccessBanner] = useState('');
@@ -452,6 +472,8 @@ export default function Page() {
   const [fillingSlotGenerating, setFillingSlotGenerating] = useState(false);
 
   const t = TRANSLATIONS[language] || TRANSLATIONS.en;
+  // Language shown in the popup for a post: the user's pick, else the saved one.
+  const langOf = (post: Post): CaptionLang => normalizeCaptionLang(improveLangByPost[post.id] || post.caption_lang);
   const selectedDateLabel = useMemo(() => fmtDate(selectedDate), [selectedDate]);
   const dateSet = useMemo(() => new Set(dates.map((d) => d.date)), [dates]);
   const dateStatusMap = useMemo(() => {
@@ -701,53 +723,65 @@ export default function Page() {
       return;
     }
 
-    const postId = viewPost.id;
-    const selected = improveLangByPost[postId] || 'English';
-    const sourceCaption = viewPost.caption || '';
-    // The cache key includes the source caption, so after Improve / an English
-    // edit the old translation is never reused.
-    const cacheKey = `${postId}__${selected}__${sourceCaption}`;
-    const remember = (text: string, language: string) =>
-      setActiveCaptionByPost((prev) => ({ ...prev, [postId]: { text, language, source: sourceCaption } }));
+    const post = viewPost;
+    const selected = langOf(post);
+    const saved = savedLangOf(post);
 
     setModalTranslationFailed(false);
     setModalTranslationError('');
 
-    // 1) Caption already stored per language ("English: … Bengali: …" / JSON)
-    const parsed = parseCaptionByLanguage(viewPost.caption);
-    if (parsed && hasLanguageKey(parsed, selected)) {
-      const resolved = captionForLanguage(viewPost.caption, selected);
+    const parsed = parseCaptionByLanguage(post.caption);
+
+    // 1) The popup language is the language already saved in Supabase:
+    //    just show the saved caption (this is also what a refresh shows).
+    if (selected === saved) {
+      const resolved =
+        parsed && hasLanguageKey(parsed, selected) ? captionForLanguage(post.caption, selected) : post.caption || '';
       setModalCaptionText(resolved);
-      remember(resolved, selected);
-      setTranslationCache((prev) => ({ ...prev, [cacheKey]: resolved }));
       setModalCaptionLoading(false);
       return;
     }
 
-    // 2) Already translated (or edited) in this session
-    if (translationCache[cacheKey] !== undefined) {
-      const cached = translationCache[cacheKey];
+    // From here on the user picked a different language, so whatever ends up
+    // in the popup is saved to Supabase (caption + caption_lang).
+
+    // 2) Old-style caption that already holds several languages in one text
+    if (parsed && hasLanguageKey(parsed, selected)) {
+      const resolved = captionForLanguage(post.caption, selected);
+      setModalCaptionText(resolved);
+      setModalCaptionLoading(false);
+      void persistCaption(post, resolved, selected);
+      return;
+    }
+
+    const englishBase = englishBaseOf(post);
+
+    // 3) Back to English: restore the stored English original
+    if (selected === 'English') {
+      if (englishBase) {
+        setModalCaptionText(englishBase);
+        setModalCaptionLoading(false);
+        void persistCaption(post, englishBase, 'English');
+      } else {
+        setModalCaptionText(post.caption || '');
+        setModalCaptionLoading(false);
+        setModalTranslationFailed(true);
+        setModalTranslationError('The original English caption was not stored for this post.');
+      }
+      return;
+    }
+
+    // 4) Another language: translate from the English original when we have it
+    const baseText = englishBase || post.caption || '';
+    const cacheKey = `${post.id}__${selected}__${baseText}`;
+    const cached = translationCache[cacheKey];
+    if (cached) {
       setModalCaptionText(cached);
-      remember(cached, selected);
       setModalCaptionLoading(false);
+      void persistCaption(post, cached, selected);
       return;
     }
 
-    // Text to show / translate: the English version when the caption is
-    // stored per language, otherwise the caption itself.
-    const baseText = parsed ? captionForLanguage(viewPost.caption, 'English') : sourceCaption;
-
-    // 3) English: show the stored caption as it is
-    const isEnglish = ['english', 'en', 'eng'].includes(selected.toLowerCase());
-    if (isEnglish) {
-      setModalCaptionText(baseText);
-      remember(baseText, 'English');
-      setTranslationCache((prev) => ({ ...prev, [cacheKey]: baseText }));
-      setModalCaptionLoading(false);
-      return;
-    }
-
-    // 4) Real translation through /api/translate-caption (OpenAI)
     let active = true;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 75000);
@@ -767,13 +801,12 @@ export default function Page() {
         if (!active) return;
         if (resolved) {
           setModalCaptionText(resolved);
-          remember(resolved, selected);
+          setModalCaptionLoading(false);
           setTranslationCache((prev) => ({ ...prev, [cacheKey]: resolved }));
+          await persistCaption(post, resolved, selected);
         } else {
-          // Never leave the caption blank: show the original, and make sure
-          // Approve / Post Now send the original (as English), not a fake translation.
-          setModalCaptionText(baseText);
-          remember(baseText, 'English');
+          // Never leave the caption blank: show what is saved, nothing is overwritten.
+          setModalCaptionText(post.caption || '');
           setModalTranslationFailed(true);
           setModalTranslationError(
             (json && typeof json.error === 'string' && json.error) || `Translation request failed (status ${res.status}).`
@@ -781,8 +814,7 @@ export default function Page() {
         }
       } catch {
         if (active) {
-          setModalCaptionText(baseText);
-          remember(baseText, 'English');
+          setModalCaptionText(post.caption || '');
           setModalTranslationFailed(true);
           setModalTranslationError('Translation request timed out or could not reach the server.');
         }
@@ -1062,22 +1094,18 @@ export default function Page() {
     }
   }
 
-  // Shared payload for approve / post-now webhooks: date, image, time,
-  // status, the currently-active caption (translated/edited if changed),
-  // title, and the Google Drive image link.
+  // Shared payload for approve / post-now webhooks. The caption and language
+  // come straight from the saved post, so they always match what the popup
+  // shows (translated and/or edited) and what Supabase holds.
   function buildActionPayload(post: Post) {
-    const entry = activeCaptionByPost[post.id];
-    const active = entry && entry.source === (post.caption || '') && entry.text ? entry : null;
     return {
       date: fmtDate(post.scheduled_date),
       image: post.image_url || '',
       imageDriveLink: post.image_url || '',
       time: postTimes[post.id] || post.scheduled_time || '09:00',
       status: post.status,
-      // The caption in the language currently chosen for this post (translated
-      // text if the user switched language and stayed there), else the stored one.
-      caption: active ? active.text : post.caption || '',
-      language: active ? active.language : 'English',
+      caption: post.caption || '',
+      language: savedLangOf(post),
       title: deriveTitle(post),
     };
   }
@@ -1176,7 +1204,7 @@ export default function Page() {
         body: JSON.stringify({
           postId: post.id,
           date: fmtDate(post.scheduled_date),
-          language: improveLangByPost[post.id] || 'English',
+          language: langOf(post),
         }),
       });
       if (res.ok) {
@@ -1189,7 +1217,12 @@ export default function Page() {
           const title = pick(item, 'Title', 'title');
           const imageUrl = pick(item, 'Image LInk', 'Image Link', 'image_url');
           const time = pick(item, 'time', 'Time');
-          if (caption !== undefined) updates.caption = caption;
+          if (caption !== undefined) {
+            const lang = langOf(post);
+            updates.caption = caption;
+            updates.caption_lang = lang;
+            if (lang === 'English') updates.caption_en = caption;
+          }
           if (title !== undefined) updates.title = title;
           if (imageUrl !== undefined) updates.image_url = imageUrl;
           if (time !== undefined) updates.scheduled_time = normalizeIncomingTime(time);
@@ -1213,55 +1246,40 @@ export default function Page() {
     }
   }
 
+  // Saves a caption (in the given language) to Supabase and updates the screen.
+  // English text is also kept in caption_en so the user can switch back later.
+  async function persistCaption(post: Post, text: string, lang: CaptionLang): Promise<Post | null> {
+    const patch: Record<string, unknown> = { caption: text, caption_lang: lang };
+    if (lang === 'English') {
+      patch.caption_en = text;
+    } else {
+      patch.caption_en = post.caption_en || (savedLangOf(post) === 'English' ? post.caption : null) || null;
+    }
+
+    const { data, error } = await supabase.from('posts').update(patch).eq('id', post.id).select().single();
+    if (error || !data) {
+      console.error(error);
+      setBanner(`Could not save the caption: ${error?.message || 'unknown error'}`);
+      return null;
+    }
+
+    const updated = data as Post;
+    setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    setViewPost((vp) => (vp && vp.id === updated.id ? updated : vp));
+    return updated;
+  }
+
   async function saveModalEdit() {
     if (!viewPost) return;
-    const postId = viewPost.id;
     const nextCaption = modalDraftCaption || '';
-    const selected = improveLangByPost[postId] || 'English';
-    const sourceCaption = viewPost.caption || '';
 
     setModalCaptionText(nextCaption);
     setModalDraftCaption(nextCaption);
     setModalIsEditing(false);
 
-    // Editing a translated version: keep it for this session only, so the
-    // stored (English) caption in Supabase is never overwritten by a translation.
-    if (selected !== 'English') {
-      setTranslationCache((prev) => ({ ...prev, [`${postId}__${selected}__${sourceCaption}`]: nextCaption }));
-      setActiveCaptionByPost((prev) => ({
-        ...prev,
-        [postId]: { text: nextCaption, language: selected, source: sourceCaption },
-      }));
-      return;
-    }
-
-    const { data, error } = await supabase
-      .from('posts')
-      .update({ caption: nextCaption })
-      .eq('id', postId)
-      .select()
-      .single();
-
-    if (error) return;
-
-    const updated = (data as Post) || { ...viewPost, caption: nextCaption };
-    const savedCaption = updated.caption || nextCaption;
-    setViewPost(updated);
-    setModalCaptionText(savedCaption);
-    setModalDraftCaption(savedCaption);
-    setActiveCaptionByPost((prev) => ({
-      ...prev,
-      [postId]: { text: savedCaption, language: 'English', source: updated.caption || '' },
-    }));
-
-    // The English source changed, so every cached translation of it is stale.
-    setTranslationCache((prev) => {
-      const next = { ...prev };
-      Object.keys(next).forEach((k) => {
-        if (k.startsWith(`${postId}__`)) delete next[k];
-      });
-      return next;
-    });
+    // An edit is saved in whatever language the popup is showing.
+    const updated = await persistCaption(viewPost, nextCaption, langOf(viewPost));
+    if (!updated) return;
 
     await loadDates();
     await loadPosts(selectedDate, { silent: true });
@@ -1706,9 +1724,9 @@ export default function Page() {
             <div className="modal-lang-row">
               <div className="lang-modal-wrap">
                 <button type="button" className="lang-modal-select" onClick={() => setLangMenuOpen((v) => !v)}>
-                  {(improveLangByPost[viewPost.id] || 'English') === 'English'
+                  {langOf(viewPost) === 'English'
                     ? 'EN'
-                    : (improveLangByPost[viewPost.id] || 'English') === 'Bengali'
+                    : langOf(viewPost) === 'Bengali'
                     ? 'BD'
                     : 'DE'}{' '}
                   <span className="lang-caret">▼</span>
@@ -1724,7 +1742,7 @@ export default function Page() {
                         key={opt.value}
                         type="button"
                         className={`lang-modal-option ${
-                          (improveLangByPost[viewPost.id] || 'English') === opt.value ? 'selected' : ''
+                          langOf(viewPost) === opt.value ? 'selected' : ''
                         }`}
                         onClick={() => {
                           setImproveLangByPost((prev) => ({ ...prev, [viewPost.id]: opt.value }));

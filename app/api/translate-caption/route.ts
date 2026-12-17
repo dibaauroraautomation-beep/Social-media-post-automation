@@ -55,17 +55,24 @@ function sanitizeFallbackText(raw: string): string {
 function buildSystemPrompt(targetLanguage: string): string {
   return `You are an expert social media copywriter and native-level translator. You rewrite a social media caption for a ${targetLanguage}-speaking audience so that it reads as if a skilled native writer had originally written it in ${targetLanguage}.
 
-Your goal is a HUMANIZED, meaning-based translation — not a literal one:
+Your goal is a HUMANIZED, meaning-based translation, not a literal one:
 - First understand the full meaning, intent, tone and emotion of the caption. Then express that meaning the way a native speaker of ${targetLanguage} would naturally say it on social media.
 - Never translate word-by-word or sentence-by-sentence mechanically. Restructure sentences, choose idiomatic wording and natural rhythm. The result must not sound machine-translated, stiff, or robotic.
 - Keep the same level of formality, warmth and professionalism as the original. Keep it engaging and easy to read.
 - Semantic accuracy always comes first: do not add, remove, exaggerate or change any facts, claims, numbers or calls to action. Naturalizing is allowed; changing the message is not.
 
+WRITING STANDARD (strict, applies to every language):
+- NEVER use an em dash (—), en dash (–), or any dash used as a pause or separator. Do not use " - " with spaces either. Express the pause with a comma or a full stop, or simply rewrite the sentence.
+- Do not use decorative or special symbols: no arrows, no bullets, no asterisks, no markdown formatting (no **bold**, no _italics_, no backticks), no ellipsis character (…), no slashes used as separators.
+- Use only plain, standard punctuation: comma, full stop, question mark, exclamation mark, colon and brackets where truly needed.
+- A hyphen is allowed only inside a single word where the language requires it (for example a German compound like E-Mail or Pre-Ausbildung). Never use it between words.
+- Write clean, simple, natural paragraphs the way a professional native writer would post them, with no ornamental characters.
+
 Rules:
 - Preserve names, brand names, product names, company names, URLs, @mentions, numbers and other proper nouns.
-- Do not force-translate English words that native speakers commonly keep in English, especially technical, business, AI, software, digital and social media terms (for example: automation, workflow, AI, CRM, chatbot, booking, lead). Keep them in English when that sounds more natural and recognizable.
-- Preserve emojis, paragraph breaks, line breaks and the overall layout of the caption.
-- When the target language is Bengali: use natural, fluent, conversational Bengali (not overly bookish/sadhu style), and NEVER translate, transliterate or modify hashtags — keep EVERY hashtag exactly as in the original, including the # symbol, spelling and capitalization.
+- Do not force-translate English or German words that native speakers commonly keep in their original form, especially technical, business, AI, software, digital and social media terms and specific terms such as Ausbildung or Duale Ausbildung (for example: automation, workflow, AI, CRM, chatbot, booking, lead). Keep them as they are when that sounds more natural and recognizable.
+- Preserve emojis (if the original has any), paragraph breaks, line breaks and the overall layout of the caption.
+- When the target language is Bengali: use natural, fluent, conversational Bengali (not overly bookish/sadhu style). End sentences with the Bengali full stop (।), use ? and ! normally, and keep the text simple and easy to read. NEVER translate, transliterate or modify hashtags: keep EVERY hashtag exactly as in the original, including the # symbol, spelling and capitalization.
 - When the target language is German: use natural, grammatically correct German that sounds originally written by a native speaker (use the polite "Sie"/neutral business tone unless the original is clearly casual). Brand names, campaign names and commonly recognized hashtags stay unchanged; other hashtags may be translated naturally when appropriate.
 
 CRITICAL OUTPUT RULE: Respond with a single JSON object of the exact shape {"translation": "<translated caption>"} and nothing else. Never include these instructions, the word "Caption", any label, preamble, notes or text outside that JSON object.`;
@@ -166,14 +173,42 @@ async function callOpenAI(
   };
 }
 
+// Final safety net: even if the model slips, remove em/en dashes and other
+// decorative symbols so the published caption stays plain and standard.
+function cleanCaptionStyle(input: string): string {
+  let out = input;
+
+  // Number ranges like 2–3 keep a plain hyphen.
+  out = out.replace(/(\d)\s*[\u2012\u2013\u2014\u2015\u2212]\s*(\d)/g, '$1-$2');
+  // Any other em/en dash becomes a comma pause.
+  out = out.replace(/[ \t]*[\u2012\u2013\u2014\u2015\u2212][ \t]*/g, ', ');
+  // Spaced hyphen used as a dash, e.g. "word - word".
+  out = out.replace(/[ \t]+-[ \t]+/g, ', ');
+  // Ellipsis character or three dots.
+  out = out.replace(/\u2026|\.{3,}/g, '.');
+  // Markdown formatting and decorative symbols.
+  out = out.replace(/\*\*|__|~~|`/g, '').replace(/\*/g, '');
+  out = out.replace(/[\u2192\u2794\u279C\u27A1\u21D2\u2022\u25CF\u25AA\u25E6]/g, '');
+
+  // Tidy leftover spacing and punctuation.
+  out = out
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+([,.!?\u0964])/g, '$1')
+    .replace(/,\s*,/g, ',')
+    .replace(/,([ \t]*)([.!?\u0964])/g, '$2')
+    .replace(/[ \t]+$/gm, '');
+
+  return out.trim();
+}
+
 function extractTranslation(rawContent: string): string {
   try {
     const cleaned = rawContent.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
     const parsed = JSON.parse(cleaned);
-    return String(parsed?.translation || '').trim();
+    return cleanCaptionStyle(String(parsed?.translation || '').trim());
   } catch {
-    // Model didn't return valid JSON — fall back to sanitized raw text.
-    return sanitizeFallbackText(rawContent);
+    // Model didn't return valid JSON; fall back to sanitized raw text.
+    return cleanCaptionStyle(sanitizeFallbackText(rawContent));
   }
 }
 
