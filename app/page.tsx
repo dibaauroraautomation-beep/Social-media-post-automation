@@ -936,41 +936,44 @@ export default function Page() {
     setGenerating(true);
     setBanner('');
     try {
-      // dd-MM-yyyy, per the n8n workflows' expected format
-      const body = JSON.stringify({ date: fmtDate(selectedDate) });
-      const [morningRes, eveningRes] = await Promise.all([
-        fetch(N8N_GENERATE_CONTENT_MORNING_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body,
-        }),
-        fetch(N8N_GENERATE_CONTENT_EVENING_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body,
-        }),
-      ]);
+      const response = await fetch('/api/generate-content', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: fmtDate(selectedDate), slot: 'both' }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'Could not reach the n8n webhooks.');
+      }
 
-      const [morningJson, eveningJson] = await Promise.all([
-        morningRes.json().catch(() => null),
-        eveningRes.json().catch(() => null),
-      ]);
+      const morningJson = result?.morning?.data ?? null;
+      const eveningJson = result?.evening?.data ?? null;
 
       const insertedCount =
         (await insertGeneratedPosts(morningJson, selectedDate)) +
         (await insertGeneratedPosts(eveningJson, selectedDate));
 
       if (insertedCount > 0) {
-        setBanner(`${t.generatedBanner} ${insertedCount} ${t.postsWord} ${fmtDate(selectedDate)}.`);
+        const partialFailure = result?.morning?.ok === false || result?.evening?.ok === false;
+        const failureDetails = [result?.morning, result?.evening]
+          .filter((webhook) => webhook?.ok === false)
+          .map((webhook) => webhook.error)
+          .filter(Boolean)
+          .join(' ');
+        setBanner(
+          `${t.generatedBanner} ${insertedCount} ${t.postsWord} ${fmtDate(selectedDate)}.${
+            partialFailure ? ` One slot failed: ${failureDetails}` : ''
+          }`,
+        );
         await loadDates();
         await loadPosts(selectedDate);
-      } else if (morningRes.ok || eveningRes.ok) {
+      } else if (result?.morning?.ok || result?.evening?.ok) {
         setBanner('The webhook responded but returned no content to save.');
       } else {
         setBanner('Could not generate content. Check the n8n webhooks.');
       }
-    } catch {
-      setBanner('Could not reach the n8n webhooks.');
+    } catch (error) {
+      setBanner(error instanceof Error ? error.message : 'Could not reach the n8n webhooks.');
     } finally {
       setGenerating(false);
     }
@@ -983,10 +986,18 @@ export default function Page() {
     setFillingSlotGenerating(true);
     setBanner('');
     try {
-      const body = JSON.stringify({ date: fmtDate(selectedDate) });
-      const url = isMorningSlot(slotTime) ? N8N_GENERATE_CONTENT_MORNING_URL : N8N_GENERATE_CONTENT_EVENING_URL;
-      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-      const json = await res.json().catch(() => null);
+      const slot = isMorningSlot(slotTime) ? 'morning' : 'evening';
+      const response = await fetch('/api/generate-content', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: fmtDate(selectedDate), slot }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'Could not reach the n8n webhook.');
+      }
+
+      const json = result?.[slot]?.data ?? null;
       const insertedCount = await insertGeneratedPosts(json, selectedDate);
 
       if (insertedCount > 0) {
@@ -994,13 +1005,13 @@ export default function Page() {
         setAddPostPopupOpen(false);
         await loadDates();
         await loadPosts(selectedDate);
-      } else if (res.ok) {
+      } else if (result?.[slot]?.ok) {
         setBanner('The webhook responded but returned no content to save.');
       } else {
         setBanner('Could not generate content. Check the n8n webhook.');
       }
-    } catch {
-      setBanner('Could not reach the n8n webhook.');
+    } catch (error) {
+      setBanner(error instanceof Error ? error.message : 'Could not reach the n8n webhook.');
     } finally {
       setFillingSlotGenerating(false);
     }
