@@ -1513,3 +1513,325 @@ button.ghost {
     width: auto
   }
 }
+
+/* Responsive layout refinements for tablets and phones. */
+@media (min-width:769px) and (max-width:1024px) {
+  .layout {
+    grid-template-columns: 230px minmax(0, 1fr)
+  }
+
+  .sidebar {
+    padding: 16px
+  }
+
+  .main {
+    padding: 16px
+  }
+
+  .card {
+    padding: 16px
+  }
+
+  .card-row {
+    grid-template-columns: minmax(170px, 30%) minmax(0, 1fr);
+    gap: 16px
+  }
+
+  .card-row .image-wrap {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 23/15
+  }
+
+  .card-media,
+  .card-row,
+  .actions,
+  .right-actions {
+    min-width: 0
+  }
+
+  .actions {
+    flex-wrap: wrap
+  }
+}
+
+@media (max-width:768px) {
+  html,
+  body {
+    width: 100%;
+    min-width: 320px;
+    overflow-x: hidden
+  }
+
+  .top-nav {
+    min-height: 60px;
+    height: auto;
+    gap: 10px;
+    padding: 10px 12px
+  }
+
+  .brand {
+    min-width: 0;
+    font-size: clamp(15px, 4vw, 18px);
+    line-height: 1.25;
+    overflow-wrap: anywhere
+  }
+
+  .nav-right {
+    flex: 0 0 auto;
+    gap: 6px
+  }
+
+  .lang-wrap {
+    gap: 4px;
+    padding: 6px
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    min-width: 0
+  }
+
+  .sidebar,
+  .main {
+    width: 100%;
+    min-width: 0
+  }
+
+  .sidebar {
+    padding: 14px 12px
+  }
+
+  .main {
+    padding: 14px 12px 24px
+  }
+
+  .grid {
+    width: 100%;
+    min-width: 0;
+    gap: 12px
+  }
+
+  .card {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 12px;
+    border-radius: 12px
+  }
+
+  .card-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    min-width: 0
+  }
+
+  .card-row .image-wrap {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    aspect-ratio: 23/15
+  }
+
+  .card-media {
+    width: 100%;
+    min-width: 0
+  }
+
+  .post-title {
+    min-height: 0;
+    margin: 4px 0 8px;
+    font-size: 18px;
+    overflow-wrap: anywhere
+  }
+
+  .schedule-hint-row {
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px
+  }
+
+  .schedule-hint-btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: left
+  }
+
+  .time-row {
+    grid-template-columns: minmax(90px, auto) auto minmax(0, 1fr);
+    min-width: 0
+  }
+
+  .time-or,
+  .post-now-btn {
+    transform: none
+  }
+
+  .actions {
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 8px;
+    padding-top: 10px
+  }
+
+  .actions > .show-more-btn,
+  .actions > .platform-picker-wrap {
+    flex: 1 1 120px;
+    min-width: 0
+  }
+
+  .card .actions button {
+    min-height: 44px;
+    height: auto;
+    min-width: 0;
+    padding: 8px 10px;
+    font-size: 14px
+  }
+
+  .platform-combo-btn {
+    width: 100%;
+    min-width: 0;
+    justify-content: space-between
+  }
+
+  .platform-combo-btn .platform-slot {
+    min-width: 0;
+    overflow: hidden
+  }
+
+  .right-actions {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    margin-left: 0;
+    flex-wrap: wrap
+  }
+
+  .right-actions > .approve-wrap,
+  .right-actions > .status-btn {
+    flex: 1 1 120px;
+    min-width: 0
+  }
+
+  .right-actions .approve-btn,
+  .right-actions .status-btn {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 14px
+  }
+
+  .selected-date-row {
+    gap: 8px
+  }
+
+  .selected-date-row .selected-date {
+    flex: 1 1 180px;
+    font-size: 18px;
+    line-height: 1.35;
+    overflow-wrap: anywhere
+  }
+
+  .feedback-top-btn {
+    min-height: 44px;
+    height: auto;
+    line-height: 1.2
+  }
+
+  .modal-backdrop {
+    align-items: flex-start;
+    overflow-y: auto;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom))
+  }
+
+  .modal,
+  .feedback-modal {
+    width: 100%;
+    max-width: 620px;
+    max-height: calc(100dvh - 24px);
+    margin: auto;
+    overflow-x: hidden;
+    overflow-y: auto
+  }
+
+  .modal-image {
+    max-height: 42dvh
+  }
+
+  .modal-caption,
+  .modal-caption-editor {
+    max-width: 100%;
+    font-size: 15px;
+    overflow-wrap: anywhere
+  }
+
+  .modal-actions {
+    flex-wrap: wrap
+  }
+
+  .modal-actions button {
+    min-height: 44px;
+    flex: 1 1 130px;
+    padding: 8px 12px;
+    font-size: 15px
+  }
+
+  .feedback-textarea,
+  .edit-box input,
+  .edit-box textarea {
+    max-width: 100%;
+    min-width: 0
+  }
+
+  .screen-notice {
+    top: calc(68px + env(safe-area-inset-top));
+    right: 8px;
+    left: 8px;
+    max-width: none
+  }
+
+  .company-logo {
+    width: 88px
+  }
+}
+
+@media (max-width:480px) {
+  .top-nav {
+    align-items: flex-start
+  }
+
+  .brand {
+    font-size: 15px
+  }
+
+  .lang-wrap {
+    max-width: 112px
+  }
+
+  .lang-select {
+    max-width: 76px;
+    font-size: 12px
+  }
+
+  .calendar-grid,
+  .weekdays {
+    gap: 2px
+  }
+
+  .day-btn {
+    min-height: 40px;
+    padding: 6px 0
+  }
+
+  .feedback-top-btn {
+    min-width: 0
+  }
+
+  .modal-backdrop {
+    padding-right: 8px;
+    padding-left: 8px
+  }
+}
