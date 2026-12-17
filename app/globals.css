@@ -141,7 +141,7 @@ body {
 
 .layout {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 280px minmax(0, 1fr);
   min-height: 100vh
 }
 
@@ -336,6 +336,7 @@ body {
 
 .main {
   padding: 20px;
+  min-width: 0;
   background: #fff
 }
 
@@ -354,7 +355,7 @@ header h1 {
 
 .grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px
 }
 
@@ -363,7 +364,8 @@ header h1 {
   border: 1px solid #dbe2f0;
   border-radius: 12px;
   padding: 20px 20px 16px;
-  width: min(1080px, 100%);
+  width: 100%;
+  max-width: none;
   min-height: 200px;
   box-shadow: 0 10px 26px rgba(20, 32, 60, .12)
 }
@@ -1132,7 +1134,7 @@ button.ghost {
   }
 
   .layout {
-    grid-template-columns: 1fr;
+    width: 100%;
     min-height: auto
   }
 
