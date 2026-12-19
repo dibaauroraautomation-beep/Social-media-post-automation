@@ -1698,10 +1698,10 @@ button.ghost {
     justify-content: space-between
   }
 
-  /* After platforms are picked there is no caret, so centre the icons
-     while the button keeps the full width of its slot. */
+  /* After platforms are picked there is no caret, so keep the icons
+     left aligned while the button keeps the full width of its slot. */
   .platform-combo-btn.has-selection {
-    justify-content: center
+    justify-content: flex-start
   }
 
   .platform-combo-btn .platform-slot {
