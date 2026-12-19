@@ -1691,10 +1691,17 @@ button.ghost {
     font-size: 14px
   }
 
-  .platform-combo-btn {
+  .platform-combo-btn,
+  .platform-combo-btn.has-selection {
     width: 100%;
     min-width: 0;
     justify-content: space-between
+  }
+
+  /* After platforms are picked there is no caret, so centre the icons
+     while the button keeps the full width of its slot. */
+  .platform-combo-btn.has-selection {
+    justify-content: center
   }
 
   .platform-combo-btn .platform-slot {
